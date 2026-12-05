@@ -1,0 +1,108 @@
+{
+  "meta": {
+    "name": "ReelForge AI Video Materials",
+    "description": "Batch-generate short-video material clips without subtitles or voiceover for ReelForge.",
+    "scenario": "short-video-material-generation",
+    "inputSummary": "Scene description, aspect ratio and scene number",
+    "primaryOutputType": "video",
+    "tags": [
+      "ReelForge",
+      "short video",
+      "AI video materials"
+    ]
+  },
+  "steps": [
+    {
+      "stepId": "stp_video01",
+      "displayName": "Generate video materials",
+      "executionUnit": "video-generate",
+      "instruction": "Generate standalone video material clips for short-video editing. Do not generate subtitles, text, titles, watermarks, logos or voiceover audio. Keep subject and camera motion natural and avoid sudden cuts.",
+      "defaultModelRef": {
+        "modelKey": "google/veo3.1-fast-preview"
+      },
+      "staticParams": {
+        "generate_audio": "false",
+        "sample_count": "1"
+      }
+    }
+  ],
+  "inputSchema": {
+    "instructions": [
+      "Each row generates one standalone MP4 video clip.",
+      "The scene number keeps the shots of multiple clips for the same subject distinct."
+    ],
+    "fields": [
+      {
+        "key": "scenePrompt",
+        "label": "Scene description",
+        "description": "The imagery, subject, action and camera requirements of the clip to generate",
+        "valueType": "string",
+        "required": true,
+        "order": 1,
+        "presentation": {
+          "widget": "textarea",
+          "placeholder": "For example: An office worker using an AI assistant in a modern office, natural light, slow push-in shot"
+        }
+      },
+      {
+        "key": "aspectRatio",
+        "label": "Aspect ratio",
+        "description": "The aspect ratio of the final ReelForge video",
+        "valueType": "enum",
+        "enumValues": [
+          "9:16",
+          "16:9"
+        ],
+        "required": true,
+        "order": 2
+      },
+      {
+        "key": "sceneIndex",
+        "label": "Scene number",
+        "description": "Scene index within the batch, starting from 1",
+        "valueType": "string",
+        "required": true,
+        "order": 3
+      }
+    ],
+    "sampleRows": [
+      {
+        "values": {
+          "scenePrompt": "An office worker using an AI assistant in a modern office, natural light, slow push-in shot, no text, no watermark",
+          "aspectRatio": "9:16",
+          "sceneIndex": "1"
+        }
+      }
+    ]
+  },
+  "fieldBindings": [
+    {
+      "fieldKey": "aspectRatio",
+      "stepId": "stp_video01",
+      "paramKey": "aspect_ratio",
+      "bindMode": "shared"
+    }
+  ],
+  "paramBindings": [
+    {
+      "stepId": "stp_video01",
+      "paramKey": "prompt",
+      "bindMode": "shared",
+      "separator": "\n",
+      "sources": [
+        {
+          "kind": "field_ref",
+          "fieldKey": "scenePrompt"
+        },
+        {
+          "kind": "literal",
+          "literal": "Scene number:"
+        },
+        {
+          "kind": "field_ref",
+          "fieldKey": "sceneIndex"
+        }
+      ]
+    }
+  ]
+}

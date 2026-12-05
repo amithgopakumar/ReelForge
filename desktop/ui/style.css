@@ -1,0 +1,111 @@
+/* Startup screen in the WebUI's dark palette (after the BootstrapDash "Corona"
+   admin template, MIT): a black page, a #191c24 card with a pink-to-violet accent
+   and a letter-spaced brand. */
+:root,
+:host {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: #000000;
+  color: #ffffff;
+}
+
+body,
+:host {
+  min-height: 100vh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+}
+
+:host {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+}
+
+main {
+  box-sizing: border-box;
+  width: min(30rem, 86vw);
+  padding: 2.25rem 2rem 2rem;
+  overflow: hidden;
+  position: relative;
+  text-align: center;
+  background: #191c24;
+  border: 1px solid #2c2e33;
+  border-radius: 8px;
+}
+
+main::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: linear-gradient(90deg, #e91e63, #8f5fe8);
+}
+
+h1 {
+  margin: 1rem 0 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  /* Letter spacing also follows the last letter; pull it back so the brand stays
+     centred. */
+  margin-right: -0.32em;
+  text-transform: uppercase;
+}
+
+.loading-spinner {
+  box-sizing: border-box;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 1.1rem auto 0.8rem;
+  border: 2px solid #2c2e33;
+  border-top-color: #0090e7;
+  border-radius: 50%;
+  animation: startup-spin 0.85s linear infinite;
+}
+
+@keyframes startup-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner {
+    animation: none;
+  }
+}
+
+main[data-startup-error] .loading-spinner {
+  visibility: hidden;
+}
+
+p {
+  margin: 0;
+  /* Muted text, lightened from Corona's #6c7293 so it stays readable on the card. */
+  color: #9aa0bd;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+button {
+  margin-top: 1.1rem;
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: #ffffff;
+  background: transparent;
+  border: 1px solid #2c2e33;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: #0090e7;
+}
+
+button:focus-visible {
+  outline: 2px solid #0090e7;
+  outline-offset: 2px;
+}

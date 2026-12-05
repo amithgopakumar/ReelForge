@@ -1,0 +1,1017 @@
+#!/usr/bin/env python3
+"""Cross-platform installation and video generation for the ReelForge Skill."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+PROJECT_ARCHIVE_URL = (
+    "https://github.com/amithgopakumar/ReelForge/archive/refs/heads/main.zip"
+)
+DEFAULT_ROOT = Path.home() / "ReelForge"
+DEFAULT_VOICE_NAME = "en-US-JennyNeural-Female"
+DEFAULT_UV_LOCK_TIMEOUT = "1200"
+NEEDS_INPUT_EXIT_CODE = 10
+SUPPORTED_SOURCES = {
+    "pexels",
+    "pixabay",
+    "coverr",
+    "aigei",
+    "wavespeed",
+    "volcengine_seedance",
+    "ofox",
+    "metaso_minimax",
+    "muapi",
+    "useapi",
+    "infistar",
+    "jalapeno",
+    # Keep this list aligned with ``_CLI_VIDEO_SOURCES`` in cli.py. A source that
+    # the CLI accepts must not be rejected here as unsupported.
+    "openai_image",
+    "codex_image",
+    "useapi_image",
+    "local",
+}
+VOLCENGINE_ARK_API_KEY_URL = (
+    "https://console.volcengine.com/ark/region:ark+cn-beijing/apikey"
+)
+OFOX_API_KEY_URL = "https://ofox.ai"
+MUAPI_API_KEY_URL = "https://muapi.ai"
+USEAPI_TOKEN_URL = "https://useapi.net/docs/start-here/setup-useapi"
+INFISTAR_VIDEO_API_KEY_URL = "https://infistar.cc/keys"
+JALAPENO_API_KEY_URL = "https://www.jalapeno-cloud.ai/"
+PEXELS_API_KEY_URL = "https://www.pexels.com/api/"
+PEXELS_VALIDATION_URL = "https://api.pexels.com/v1/collections?per_page=1"
+PEXELS_API_KEY_HELP_URL = (
+    "https://help.pexels.com/hc/en-us/articles/"
+    "900004904026-How-do-I-get-an-API-key"
+)
+
+# Keep the recommended list focused on commonly used providers. When an LLM
+# key is missing, the helper emits all choices at once to avoid extra turns.
+RECOMMENDED_LLM_PROVIDERS = {
+    "moonshot": (
+        "Kimi / Moonshot AI",
+        "https://platform.kimi.com",
+    ),
+    "openai": ("OpenAI", "https://platform.openai.com/api-keys"),
+    "gemini": ("Google Gemini", "https://aistudio.google.com/app/apikey"),
+    "deepseek": ("DeepSeek", "https://platform.deepseek.com/api_keys"),
+    "volcengine": (
+        "ByteDance VolcEngine Ark / Doubao",
+        "https://www.volcengine.com/activity/ai618",
+    ),
+    "minimax": ("MiniMax", "https://platform.minimax.io/"),
+    "mimo": (
+        "Xiaomi MiMo",
+        "https://platform.xiaomimimo.com/docs/en-US/quick-start/first-api-call",
+    ),
+}
+# Providers that generate without an API key stored in config.toml: Ollama talks
+# to a local server, LiteLLM resolves credentials through its own environment,
+# and ``kimi_code`` consumes the Kimi Code plan
+# through the OAuth credentials the WebUI sign-in stores in config.toml.
+# ``openai_codex`` and ``openai_chatgpt`` use separate local credential files.
+# Keep this set aligned with the ``requires_api_key=False`` entries of
+# ``app/models/llm_provider.py``; asking the user for a key that the provider
+# never reads leaves the Skill stuck.
+KEYLESS_LLM_PROVIDERS = {
+    "ollama", "litellm", "kimi_code", "openai_codex", "openai_chatgpt"
+}
+CUSTOM_OPENAI_PROVIDER = "oneapi"
+
+# Hidden providers such as Qwen, Azure, and Grok remain usable when already
+# selected, but are not automatic fallback candidates. A fully configured
+# generic OpenAI-compatible endpoint can be reused safely.
+ADDITIONAL_REUSABLE_PROVIDERS = (CUSTOM_OPENAI_PROVIDER,)
+
+
+class SkillError(RuntimeError):
+    """An actionable Skill error that can be reported without a traceback."""
+
+
+def log(message: str) -> None:
+    """Flush concise progress so the agent knows the long-running job started."""
+    print(f"[ReelForge] {message}", flush=True)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Install ReelForge and generate a final video from a topic."
+    )
+    parser.add_argument("--subject", required=True, help="video topic")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=DEFAULT_ROOT,
+        help=f"ReelForge installation directory (default: {DEFAULT_ROOT})",
+    )
+    parser.add_argument(
+        "cli_args",
+        nargs=argparse.REMAINDER,
+        help="additional ReelForge CLI arguments placed after --",
+    )
+    args = parser.parse_args(argv)
+    args.subject = args.subject.strip()
+    if not args.subject:
+        parser.error("--subject cannot be empty")
+    if args.cli_args and args.cli_args[0] == "--":
+        args.cli_args = args.cli_args[1:]
+    return args
+
+
+def _safe_extract(archive: zipfile.ZipFile, destination: Path) -> None:
+    """Reject ZIP entries that would escape the temporary extraction directory."""
+    destination = destination.resolve()
+    for member in archive.infolist():
+        target = (destination / member.filename).resolve()
+        if target != destination and destination not in target.parents:
+            raise SkillError(f"project archive contains an unsafe path: {member.filename}")
+    archive.extractall(destination)
+
+
+def ensure_project(root: Path) -> None:
+    """Reuse an existing project or install it from the official GitHub archive."""
+    root = root.expanduser().resolve()
+    if (root / "cli.py").is_file() and (root / "config.example.toml").is_file():
+        log(f"using existing project: {root}")
+        return
+    if root.exists() and any(root.iterdir()):
+        raise SkillError(f"installation directory exists but is not a valid project: {root}")
+
+    root.parent.mkdir(parents=True, exist_ok=True)
+    log(f"first-time installation: downloading the official project to {root}")
+    with tempfile.TemporaryDirectory(prefix="reelforge-install-") as temp_dir_value:
+        temp_dir = Path(temp_dir_value)
+        archive_path = temp_dir / "ReelForge.zip"
+        request = urllib.request.Request(
+            PROJECT_ARCHIVE_URL,
+            headers={"User-Agent": "ReelForge-Agent-Skill"},
+        )
+        with urllib.request.urlopen(request, timeout=120) as response:
+            # Stream the archive to avoid holding a second full copy in memory.
+            with archive_path.open("wb") as archive_file:
+                shutil.copyfileobj(response, archive_file)
+        with zipfile.ZipFile(archive_path) as archive:
+            _safe_extract(archive, temp_dir)
+
+        candidates = [
+            path
+            for path in temp_dir.iterdir()
+            if path.is_dir() and (path / "cli.py").is_file()
+        ]
+        if len(candidates) != 1:
+            raise SkillError("download completed but no valid ReelForge project was found")
+        if root.exists():
+            root.rmdir()
+        shutil.move(str(candidates[0]), str(root))
+    log("project download completed")
+
+
+def runtime_root(root: Path) -> Path:
+    """Match the CLI's REELFORGE_HOME resolution from its project working directory."""
+    override = os.environ.get("REELFORGE_HOME", "").strip()
+    if not override:
+        return root
+    target = Path(override).expanduser()
+    return (target if target.is_absolute() else root / target).resolve()
+
+
+def ensure_config(root: Path) -> Path:
+    """Create the initial configuration without overwriting an existing file."""
+    config_path = runtime_root(root) / "config.toml"
+    if not config_path.exists():
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / "config.example.toml", config_path)
+        log(f"created configuration file: {config_path}")
+    return config_path
+
+
+def _plain_config_value(text: str, key: str) -> str:
+    """Read app settings with the same TOML syntax as the backend loader."""
+    try:
+        document = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        # Configuration can contain credentials; do not echo its source text.
+        raise SkillError("configuration is not valid TOML") from exc
+    settings = document.get("app", document)
+    if not isinstance(settings, dict):
+        raise SkillError("configuration app settings must be a TOML table")
+    value = settings.get(key, "")
+    # Existing readiness/list consumers expect an unquoted string or JSON array.
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _replace_config_value(text: str, key: str, value: object) -> str:
+    """Replace one active field while preserving the configuration layout."""
+    pattern = re.compile(rf"(?m)^({re.escape(key)}\s*=\s*).*$")
+    match = pattern.search(text)
+    if match is None:
+        raise SkillError(f"configuration field not found in config.toml: {key}")
+    value_start = match.start() + len(match.group(1))
+    value_end = match.end()
+    while True:
+        try:
+            tomllib.loads("replacement = " + text[value_start:value_end])
+            break
+        except tomllib.TOMLDecodeError as exc:
+            next_line = text.find("\n", value_end + 1)
+            if value_end == len(text):
+                raise SkillError("configuration field is not valid TOML") from exc
+            value_end = len(text) if next_line < 0 else next_line
+    encoded = json.dumps(value, ensure_ascii=False)
+    return text[:value_start] + encoded + text[value_end:]
+
+
+def _has_configured_value(value: str) -> bool:
+    """Treat empty strings and whitespace-only key arrays as unconfigured."""
+    if not value:
+        return False
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        return bool(value.strip())
+    if isinstance(parsed, list):
+        return any(str(item).strip() for item in parsed)
+    return bool(str(parsed).strip())
+
+
+def _parse_string_list(value: str) -> list[str]:
+    """Parse a configured string list while removing blanks and duplicates."""
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return list(dict.fromkeys(str(item).strip() for item in parsed if str(item).strip()))
+
+
+def apply_environment_config(config_path: Path) -> None:
+    """Write supplied credentials while logging field names only."""
+    provider = os.environ.get("REELFORGE_LLM_PROVIDER", "").strip().lower()
+    if provider == "openai_compatible":
+        provider = CUSTOM_OPENAI_PROVIDER
+    llm_key = os.environ.get("REELFORGE_LLM_API_KEY", "").strip()
+    base_url = os.environ.get("REELFORGE_LLM_BASE_URL", "").strip()
+    model_name = os.environ.get("REELFORGE_LLM_MODEL_NAME", "").strip()
+    pexels_key = os.environ.get("REELFORGE_PEXELS_API_KEY", "").strip()
+    seedance_key = os.environ.get("REELFORGE_VOLCENGINE_ARK_API_KEY", "").strip()
+    ofox_key = os.environ.get("REELFORGE_OFOX_API_KEY", "").strip()
+    metaso_minimax_key = os.environ.get(
+        "REELFORGE_METASO_MINIMAX_API_KEY", ""
+    ).strip()
+    muapi_key = os.environ.get("REELFORGE_MUAPI_API_KEY", "").strip()
+    useapi_token = os.environ.get("REELFORGE_USEAPI_TOKEN", "").strip()
+    infistar_video_key = os.environ.get("REELFORGE_INFISTAR_VIDEO_API_KEY", "").strip()
+    jalapeno_video_key = os.environ.get("REELFORGE_JALAPENO_VIDEO_API_KEY", "").strip()
+    if not any(
+        (
+            provider,
+            llm_key,
+            base_url,
+            model_name,
+            pexels_key,
+            seedance_key,
+            ofox_key,
+            metaso_minimax_key,
+            muapi_key,
+            useapi_token,
+            infistar_video_key,
+            jalapeno_video_key,
+        )
+    ):
+        return
+
+    text = config_path.read_text(encoding="utf-8")
+    current_provider = (_plain_config_value(text, "llm_provider") or "moonshot").lower()
+    provider = provider or current_provider
+    changes: list[str] = []
+    if os.environ.get("REELFORGE_LLM_PROVIDER", "").strip():
+        text = _replace_config_value(text, "llm_provider", provider)
+        changes.append("llm_provider")
+    if llm_key:
+        text = _replace_config_value(text, f"{provider}_api_key", llm_key)
+        changes.append(f"{provider}_api_key")
+    if base_url:
+        text = _replace_config_value(text, f"{provider}_base_url", base_url)
+        changes.append(f"{provider}_base_url")
+    if model_name:
+        text = _replace_config_value(text, f"{provider}_model_name", model_name)
+        changes.append(f"{provider}_model_name")
+    if pexels_key:
+        text = _replace_config_value(text, "pexels_api_keys", [pexels_key])
+        changes.append("pexels_api_keys")
+    if seedance_key:
+        text = _replace_config_value(
+            text, "volcengine_seedance_api_key", seedance_key
+        )
+        changes.append("volcengine_seedance_api_key")
+    if ofox_key:
+        text = _replace_config_value(text, "ofox_api_key", ofox_key)
+        changes.append("ofox_api_key")
+    if metaso_minimax_key:
+        text = _replace_config_value(
+            text, "metaso_minimax_api_key", metaso_minimax_key
+        )
+        changes.append("metaso_minimax_api_key")
+    if muapi_key:
+        text = _replace_config_value(text, "muapi_api_key", muapi_key)
+        changes.append("muapi_api_key")
+    if useapi_token:
+        text = _replace_config_value(text, "useapi_api_token", useapi_token)
+        changes.append("useapi_api_token")
+    if infistar_video_key:
+        text = _replace_config_value(text, "infistar_video_api_key", infistar_video_key)
+        changes.append("infistar_video_api_key")
+    if jalapeno_video_key:
+        text = _replace_config_value(text, "jalapeno_video_api_key", jalapeno_video_key)
+        changes.append("jalapeno_video_api_key")
+    config_path.write_text(text, encoding="utf-8")
+    log("updated configuration fields: " + ", ".join(changes))
+
+
+def _provider_is_ready(text: str, provider: str) -> bool:
+    """Return whether a provider has enough configuration to generate."""
+    if provider == "kimi_code":
+        # No API key is needed, but the OAuth credentials written after "Sign in with
+        # Kimi" in the WebUI are; without them the provider is not ready, otherwise
+        # generation would only report unauthorized at run time.
+        return any(
+            _has_configured_value(_plain_config_value(text, field))
+            for field in ("kimi_code_refresh_token", "kimi_code_access_token")
+        )
+    if provider in KEYLESS_LLM_PROVIDERS:
+        return True
+    if not _has_configured_value(
+        _plain_config_value(text, f"{provider}_api_key")
+    ):
+        return False
+    if provider == CUSTOM_OPENAI_PROVIDER:
+        return all(
+            _has_configured_value(_plain_config_value(text, f"{provider}_{suffix}"))
+            for suffix in ("base_url", "model_name")
+        )
+    return True
+
+
+def reuse_existing_llm_provider(config_path: Path) -> str:
+    """
+    Reuse existing LLM credentials before asking the user for another key.
+
+    Keep the current provider when it is ready. Otherwise, scan configured
+    recommended providers in UI order and update ``llm_provider``. Credential
+    values are inspected in memory and are never logged.
+    """
+    text = config_path.read_text(encoding="utf-8")
+    current_provider = (_plain_config_value(text, "llm_provider") or "moonshot").lower()
+    if _provider_is_ready(text, current_provider):
+        return current_provider
+
+    reusable_providers = (
+        *RECOMMENDED_LLM_PROVIDERS,
+        *ADDITIONAL_REUSABLE_PROVIDERS,
+    )
+    for provider in reusable_providers:
+        if _provider_is_ready(text, provider):
+            text = _replace_config_value(text, "llm_provider", provider)
+            config_path.write_text(text, encoding="utf-8")
+            log(f"reusing configured LLM provider: {provider}")
+            return provider
+    return current_provider
+
+
+def selected_video_source(cli_args: list[str]) -> str:
+    """Read the effective material source from forwarded CLI arguments."""
+    source = "pexels"
+    for index, item in enumerate(cli_args):
+        if item == "--video-source" and index + 1 < len(cli_args):
+            source = cli_args[index + 1].strip().lower()
+        if item.startswith("--video-source="):
+            source = item.split("=", 1)[1].strip().lower()
+    return source
+
+
+def has_cli_option(cli_args: list[str], option: str) -> bool:
+    """Return whether forwarded arguments explicitly set a CLI option."""
+    return any(item == option or item.startswith(f"{option}=") for item in cli_args)
+
+
+def _last_cli_value(cli_args: list[str], option: str) -> str:
+    value = ""
+    for index, item in enumerate(cli_args):
+        if item == option and index + 1 < len(cli_args):
+            value = cli_args[index + 1]
+        elif item.startswith(f"{option}="):
+            value = item.split("=", 1)[1]
+    return value.strip()
+
+
+def _requires_llm(cli_args: list[str]) -> bool:
+    # Match task.generate_script and the local-material terms bypass.
+    return not _last_cli_value(cli_args, "--video-script") or (
+        selected_video_source(cli_args) != "local"
+        and not _last_cli_value(cli_args, "--video-terms")
+    )
+
+
+def missing_config(config_path: Path, cli_args: list[str]) -> tuple[str, list[str]]:
+    """Return the active provider and only the fields required by this run."""
+    text = config_path.read_text(encoding="utf-8")
+    provider = (_plain_config_value(text, "llm_provider") or "moonshot").lower()
+    missing: list[str] = []
+    needs_llm = _requires_llm(cli_args)
+    if needs_llm and provider not in KEYLESS_LLM_PROVIDERS and not _has_configured_value(
+        _plain_config_value(text, f"{provider}_api_key")
+    ):
+        missing.append(f"{provider}_api_key")
+    if needs_llm and provider == "kimi_code" and not _provider_is_ready(text, provider):
+        # There is no key to fill in; what's missing is the WebUI sign-in, not a
+        # config field.
+        missing.append("kimi_code_sign_in")
+    if needs_llm and provider == CUSTOM_OPENAI_PROVIDER:
+        for suffix in ("base_url", "model_name"):
+            field = f"{provider}_{suffix}"
+            if not _has_configured_value(_plain_config_value(text, field)):
+                missing.append(field)
+
+    source = selected_video_source(cli_args)
+    if source not in SUPPORTED_SOURCES:
+        raise SkillError(f"unsupported video source: {source}")
+    if source == "local" and not has_cli_option(cli_args, "--video-materials"):
+        raise SkillError(
+            "Local video source requires --video-materials pointing to a "
+            "directory of video files"
+        )
+    if source == "volcengine_seedance":
+        # Use exactly the same credential precedence as the runtime provider, so the
+        # main program never reads a different key after the Skill preflight passes.
+        # ARK_API_KEY is too ambiguous and is deliberately no longer supported.
+        value = (
+            _plain_config_value(text, "volcengine_seedance_api_key").strip()
+            or os.environ.get("VOLCENGINE_ARK_API_KEY", "").strip()
+            or _plain_config_value(text, "volcengine_api_key").strip()
+        )
+        if not _has_configured_value(value):
+            missing.append("volcengine_seedance_api_key")
+        if not has_cli_option(cli_args, "--confirm-seedance-charge"):
+            missing.append("confirm_seedance_charge")
+    elif source == "aigei":
+        if not _has_configured_value(_plain_config_value(text, "aigei_api_key")):
+            missing.append("aigei_api_key")
+        if not has_cli_option(cli_args, "--confirm-aigei-charge"):
+            missing.append("confirm_aigei_charge")
+    elif source == "wavespeed":
+        # WaveSpeed's runtime credentials come only from wavespeed_api_keys, with no
+        # environment variable fallback; keep the same rule here. Pay-per-use
+        # generation sources must also have the charge explicitly confirmed.
+        if not _has_configured_value(
+            _plain_config_value(text, "wavespeed_api_keys")
+        ):
+            missing.append("wavespeed_api_keys")
+        if not has_cli_option(cli_args, "--confirm-wavespeed-charge"):
+            missing.append("confirm_wavespeed_charge")
+    elif source == "ofox":
+        # Use exactly the same credential precedence as the runtime provider: the
+        # config key first, then the unambiguous OFOX_API_KEY environment variable.
+        value = (
+            _plain_config_value(text, "ofox_api_key").strip()
+            or os.environ.get("OFOX_API_KEY", "").strip()
+        )
+        if not _has_configured_value(value):
+            missing.append("ofox_api_key")
+        if not has_cli_option(cli_args, "--confirm-ofox-charge"):
+            missing.append("confirm_ofox_charge")
+    elif source == "metaso_minimax":
+        # Metaso keys and official MiniMax LLM keys are not interchangeable; the Skill
+        # must follow the runtime's separate config precedence and must not treat
+        # the source as available just because minimax_api_key is configured.
+        value = (
+            _plain_config_value(text, "metaso_minimax_api_key").strip()
+            or os.environ.get("METASO_MINIMAX_API_KEY", "").strip()
+        )
+        if not _has_configured_value(value):
+            missing.append("metaso_minimax_api_key")
+        if not has_cli_option(cli_args, "--confirm-metaso-minimax-charge"):
+            missing.append("confirm_metaso_minimax_charge")
+    elif source == "muapi":
+        value = (
+            _plain_config_value(text, "muapi_api_key").strip()
+            or os.environ.get("MUAPI_API_KEY", "").strip()
+        )
+        if not _has_configured_value(value):
+            missing.append("muapi_api_key")
+        if not has_cli_option(cli_args, "--confirm-muapi-charge"):
+            missing.append("confirm_muapi_charge")
+    elif source in {"useapi", "useapi_image"}:
+        # Same order as useapi.get_api_key: the config key, then USEAPI_TOKEN.
+        # Video and image sources share one token.
+        value = (
+            _plain_config_value(text, "useapi_api_token").strip()
+            or os.environ.get("USEAPI_TOKEN", "").strip()
+        )
+        if not _has_configured_value(value):
+            missing.append("useapi_api_token")
+        # Videos and Kling images spend credits on the user's own account;
+        # Nano Banana images do not, so they need no charge confirmation.
+        spends_credits = source == "useapi" or _plain_config_value(
+            text, "useapi_image_model"
+        ).strip().startswith("kling-")
+        if spends_credits and not has_cli_option(
+            cli_args, "--confirm-useapi-charge"
+        ):
+            missing.append("confirm_useapi_charge")
+    elif source == "infistar":
+        # Video credentials are separate from the same brand's LLM; the preflight
+        # must match infistar_video.get_api_key.
+        value = (
+            _plain_config_value(text, "infistar_video_api_key").strip()
+            or os.environ.get("INFISTAR_VIDEO_API_KEY", "").strip()
+        )
+        if not _has_configured_value(value):
+            missing.append("infistar_video_api_key")
+        if not has_cli_option(cli_args, "--confirm-infistar-charge"):
+            missing.append("confirm_infistar_charge")
+    elif source == "jalapeno":
+        value = (
+            _plain_config_value(text, "jalapeno_video_api_key").strip()
+            or os.environ.get("JALAPENO_VIDEO_API_KEY", "").strip()
+            or _plain_config_value(text, "jalapeno_api_key").strip()
+        )
+        # When both the LLM and video credentials are missing, ask only once for the
+        # shareable LLM key.
+        if not _has_configured_value(value) and "jalapeno_api_key" not in missing:
+            missing.append("jalapeno_video_api_key")
+        if not has_cli_option(cli_args, "--confirm-jalapeno-charge"):
+            missing.append("confirm_jalapeno_charge")
+    elif source == "codex_image":
+        if not _has_configured_value(_plain_config_value(text, "codex_image_model_name")):
+            missing.append("codex_image_model_name")
+        # This bootstrap helper runs without application dependencies. Presence
+        # is only a hint; the runtime validates/decrypts the shared session.
+        connected = (config_path.parent / "storage" / "auth" / "openai_codex.bin").is_file()
+        if not connected:
+            missing.append("codex_sign_in")
+    elif source == "openai_image":
+        # Match the runtime's is_openai_image_enabled(): the text-to-image material
+        # source only requires an endpoint and a model name. Fully local ComfyUI/SD
+        # gateways may have no API key configured, so openai_image_api_keys must
+        # not be treated as required here.
+        for field in ("openai_image_base_url", "openai_image_model"):
+            if not _has_configured_value(_plain_config_value(text, field)):
+                missing.append(field)
+    elif source != "local":
+        value = _plain_config_value(text, f"{source}_api_keys")
+        if not _has_configured_value(value):
+            missing.append(f"{source}_api_keys")
+    return provider, missing
+
+
+def report_missing_config(provider: str, missing: list[str]) -> int:
+    """Tell the agent exactly which credentials must be requested."""
+    print("REELFORGE_NEEDS_INPUT")
+    print(f"LLM_PROVIDER={provider}")
+    for field in missing:
+        print(f"MISSING={field}")
+    if any(
+        field.endswith("_api_key")
+        and field not in {
+            "aigei_api_key",
+            "volcengine_seedance_api_key",
+            "ofox_api_key",
+            "metaso_minimax_api_key",
+            "muapi_api_key",
+            "infistar_video_api_key",
+            "jalapeno_video_api_key",
+        }
+        for field in missing
+    ):
+        print("LLM_PROVIDER_OPTIONS_BEGIN")
+        for provider_id, (label, url) in RECOMMENDED_LLM_PROVIDERS.items():
+            print(f"LLM_PROVIDER_OPTION={provider_id}|{label}|{url}")
+        print(
+            "LLM_PROVIDER_OPTION=oneapi|Other OpenAI-compatible provider|"
+            "requires an API key, API base URL, and model name"
+        )
+        print("LLM_PROVIDER_OPTIONS_END")
+    if any(field.startswith(f"{CUSTOM_OPENAI_PROVIDER}_") for field in missing):
+        print(
+            "OPENAI_COMPATIBLE_REQUIRED="
+            "API key, API base URL, model name"
+        )
+    if any(field.startswith("openai_image_") for field in missing):
+        print(
+            "OPENAI_IMAGE_REQUIRED="
+            "openai_image_base_url, openai_image_model (the API key is optional "
+            "for local gateways)"
+        )
+    if "codex_sign_in" in missing:
+        print("CODEX_SIGN_IN_REQUIRED=Open Codex account settings in the WebUI and sign in once for text and images")
+    if "pexels_api_keys" in missing:
+        print(f"PEXELS_API_KEY_URL={PEXELS_API_KEY_URL}")
+        print(f"PEXELS_API_KEY_HELP_URL={PEXELS_API_KEY_HELP_URL}")
+    if "kimi_code_sign_in" in missing:
+        print(
+            "KIMI_CODE_SIGN_IN_REQUIRED="
+            "open Settings -> LLM Settings and sign in with Kimi"
+        )
+    if "volcengine_seedance_api_key" in missing:
+        print(f"VOLCENGINE_ARK_API_KEY_URL={VOLCENGINE_ARK_API_KEY_URL}")
+        print("VOLCENGINE_ARK_API_KEY_ENV=REELFORGE_VOLCENGINE_ARK_API_KEY")
+    if "confirm_seedance_charge" in missing:
+        print("SEEDANCE_CHARGE_CONFIRMATION_REQUIRED=--confirm-seedance-charge")
+    if "confirm_wavespeed_charge" in missing:
+        print("WAVESPEED_CHARGE_CONFIRMATION_REQUIRED=--confirm-wavespeed-charge")
+    if "aigei_api_key" in missing:
+        print("AIGEI_API_KEY_URL=https://www.aigei.com/open/console/apikey")
+    if "confirm_aigei_charge" in missing:
+        print("AIGEI_CHARGE_CONFIRMATION_REQUIRED=--confirm-aigei-charge")
+    if "ofox_api_key" in missing:
+        print(f"OFOX_API_KEY_URL={OFOX_API_KEY_URL}")
+        print("OFOX_API_KEY_ENV=REELFORGE_OFOX_API_KEY")
+    if "confirm_ofox_charge" in missing:
+        print("OFOX_CHARGE_CONFIRMATION_REQUIRED=--confirm-ofox-charge")
+    if "metaso_minimax_api_key" in missing:
+        print("METASO_MINIMAX_API_KEY_ENV=REELFORGE_METASO_MINIMAX_API_KEY")
+    if "confirm_metaso_minimax_charge" in missing:
+        print(
+            "METASO_MINIMAX_CHARGE_CONFIRMATION_REQUIRED="
+            "--confirm-metaso-minimax-charge"
+        )
+    if "muapi_api_key" in missing:
+        print(f"MUAPI_API_KEY_URL={MUAPI_API_KEY_URL}")
+        print("MUAPI_API_KEY_ENV=REELFORGE_MUAPI_API_KEY")
+    if "confirm_muapi_charge" in missing:
+        print("MUAPI_CHARGE_CONFIRMATION_REQUIRED=--confirm-muapi-charge")
+    if "useapi_api_token" in missing:
+        print(f"USEAPI_TOKEN_URL={USEAPI_TOKEN_URL}")
+        print("USEAPI_TOKEN_ENV=REELFORGE_USEAPI_TOKEN")
+    if "confirm_useapi_charge" in missing:
+        print("USEAPI_CHARGE_CONFIRMATION_REQUIRED=--confirm-useapi-charge")
+    if "infistar_video_api_key" in missing:
+        print(f"INFISTAR_VIDEO_API_KEY_URL={INFISTAR_VIDEO_API_KEY_URL}")
+        print("INFISTAR_VIDEO_API_KEY_ENV=REELFORGE_INFISTAR_VIDEO_API_KEY")
+    if "confirm_infistar_charge" in missing:
+        print("INFISTAR_CHARGE_CONFIRMATION_REQUIRED=--confirm-infistar-charge")
+    if "jalapeno_video_api_key" in missing or "jalapeno_api_key" in missing:
+        print(f"JALAPENO_API_KEY_URL={JALAPENO_API_KEY_URL}")
+    if "jalapeno_video_api_key" in missing:
+        print("JALAPENO_VIDEO_API_KEY_ENV=REELFORGE_JALAPENO_VIDEO_API_KEY")
+    if "confirm_jalapeno_charge" in missing:
+        print("JALAPENO_CHARGE_CONFIRMATION_REQUIRED=--confirm-jalapeno-charge")
+    print("Request only the listed values, set the environment variables, and rerun the same command.")
+    return NEEDS_INPUT_EXIT_CODE
+
+
+def report_invalid_pexels_config() -> int:
+    """Request only a new Pexels key when every configured key is rejected."""
+    print("REELFORGE_NEEDS_INPUT")
+    print("INVALID=pexels_api_keys")
+    print(f"PEXELS_API_KEY_URL={PEXELS_API_KEY_URL}")
+    print(f"PEXELS_API_KEY_HELP_URL={PEXELS_API_KEY_HELP_URL}")
+    print("All configured Pexels API keys were rejected or are unavailable. Provide a new key.")
+    return NEEDS_INPUT_EXIT_CODE
+
+
+def _validate_pexels_key(api_key: str) -> str:
+    """
+    Return ``valid``, ``rejected``, or ``unknown`` for a Pexels key.
+
+    HTTP 401 and 403 responses reject credentials. Rate limits, network and
+    server errors return unknown so temporary failures cannot remove a key.
+    """
+    # Curated and popular search requests may hit a public cache and return 200
+    # without valid authorization. My Collections is account-specific, requires
+    # authentication, and still returns 200 for an empty collection list.
+    request = urllib.request.Request(
+        PEXELS_VALIDATION_URL,
+        headers={
+            "Authorization": api_key,
+            "User-Agent": "ReelForge-Agent-Skill",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return "valid" if 200 <= response.status < 300 else "unknown"
+    except urllib.error.HTTPError as exc:
+        if exc.code in {401, 403}:
+            return "rejected"
+        return "unknown"
+    except (TimeoutError, urllib.error.URLError):
+        return "unknown"
+
+
+def validate_pexels_config(config_path: Path, cli_args: list[str]) -> bool:
+    """
+    Validate all Pexels keys used by the default material source.
+
+    Downstream code selects configured keys randomly. Keeping rejected keys can
+    cause intermittent 401 responses and missing material results. If at least
+    one key is verified, remove only explicitly rejected keys. If validation is impossible
+    because of a transient network failure, keep the original configuration.
+    """
+    if selected_video_source(cli_args) != "pexels":
+        return True
+
+    text = config_path.read_text(encoding="utf-8")
+    keys = _parse_string_list(_plain_config_value(text, "pexels_api_keys"))
+    if not keys:
+        return False
+
+    valid_keys: list[str] = []
+    retained_keys: list[str] = []
+    rejected_count = 0
+    unknown_count = 0
+    for api_key in keys:
+        status = _validate_pexels_key(api_key)
+        if status == "valid":
+            valid_keys.append(api_key)
+            retained_keys.append(api_key)
+        elif status == "rejected":
+            rejected_count += 1
+        else:
+            unknown_count += 1
+            retained_keys.append(api_key)
+
+    if valid_keys:
+        if retained_keys != keys:
+            text = _replace_config_value(text, "pexels_api_keys", retained_keys)
+            config_path.write_text(text, encoding="utf-8")
+        log(
+            "Pexels key validation completed: "
+            f"valid={len(valid_keys)}, rejected={rejected_count}, "
+            f"unknown={unknown_count}"
+        )
+        return True
+    if unknown_count:
+        log("Pexels keys could not be verified due to a network or service error; keeping the existing configuration")
+        return True
+
+    log(f"Pexels key validation failed: all {rejected_count} configured keys are unusable")
+    return False
+
+
+def result_manifest_path(root: Path) -> Path:
+    return root / ".agent-logs" / "reelforge-video" / "latest-result.json"
+
+
+def write_result_manifest(root: Path, payload: dict[str, object]) -> Path:
+    """
+    Atomically write the stable result file for agents that cannot wait.
+
+    The file contains task status and result paths only, never configuration
+    contents, credentials, or full logs.
+    """
+    result_path = result_manifest_path(root)
+    result_path.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        **payload,
+    }
+    unique_suffix = str(uuid.uuid4()).replace("-", "")
+    temp_path = result_path.with_name(
+        f".{result_path.name}.{os.getpid()}.{unique_suffix}.tmp"
+    )
+    temp_path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    temp_path.replace(result_path)
+    return result_path.resolve()
+
+
+def run_checked(command: list[str], *, cwd: Path) -> None:
+    """
+    Extend the cache lock wait for first installs; on failure, keep the tail of the
+    log and troubleshooting hints.
+    """
+    log("installing or verifying project dependencies with uv")
+    # Several install processes may share a large wheel cache; only set a default
+    # for the child process, keeping user overrides and other environment variables,
+    # without changing the environment of this process or the video generation
+    # subprocess.
+    sync_env = os.environ.copy()
+    sync_env.setdefault("UV_LOCK_TIMEOUT", DEFAULT_UV_LOCK_TIMEOUT)
+    result = subprocess.run(
+        command,
+        cwd=cwd,
+        env=sync_env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if result.returncode != 0:
+        output_tail = (result.stdout or "").splitlines()[-30:]
+        if output_tail:
+            print("\n".join(output_tail), file=sys.stderr)
+        output = (result.stdout or "").lower()
+        if "lock" in output and ("timeout" in output or "timed out" in output):
+            print(
+                "uv timed out waiting for a cache lock. Wait for other uv installs "
+                "to finish, then retry. If needed, increase UV_LOCK_TIMEOUT "
+                "(requires uv 0.9.4 or newer).",
+                file=sys.stderr,
+            )
+        raise SkillError(f"dependency installation failed with exit code {result.returncode}")
+
+
+def generate_video(
+    root: Path,
+    subject: str,
+    cli_args: list[str],
+) -> tuple[list[Path], Path, Path, Path]:
+    """Run one traceable CLI task and return only its final video files."""
+    uv = shutil.which("uv")
+    if not uv:
+        raise SkillError("uv was not found; reopen the terminal or add uv to PATH")
+    run_checked([uv, "sync", "--frozen"], cwd=root)
+
+    task_id = str(uuid.uuid4())
+    task_dir = runtime_root(root) / "storage" / "tasks" / task_id
+    log_dir = root / ".agent-logs" / "reelforge-video"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"run-{task_id}.log"
+    write_result_manifest(
+        root,
+        {
+            "status": "running",
+            "subject": subject,
+            "task_id": task_id,
+            "task_dir": str(task_dir.resolve()),
+            "log_file": str(log_path.resolve()),
+            "video_files": [],
+        },
+    )
+    voice_args = (
+        []
+        if has_cli_option(cli_args, "--voice-name")
+        else ["--voice-name", DEFAULT_VOICE_NAME]
+    )
+    command = [
+        uv,
+        "run",
+        "python",
+        "cli.py",
+        *cli_args,
+        "--video-subject",
+        subject,
+        "--task-id",
+        task_id,
+        # Older CLI versions leave voice_name empty and fail during Edge TTS
+        # with ``Invalid voice ''``. Supply the stable default English voice
+        # unless the user has explicitly selected another voice.
+        *voice_args,
+        # A Skill request must produce a finished video. Force the final stage
+        # so forwarded options cannot stop at script, audio, or materials.
+        "--stop-at",
+        "video",
+    ]
+    log(f"starting video generation, task ID: {task_id}")
+    log(f"full generation log: {log_path}")
+    try:
+        with log_path.open("w", encoding="utf-8") as log_file:
+            result = subprocess.run(
+                command,
+                cwd=root,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+            )
+    except OSError as exc:
+        error = f"video generation could not start: {exc}; log: {log_path}"
+        write_result_manifest(
+            root,
+            {
+                "status": "failed",
+                "subject": subject,
+                "task_id": task_id,
+                "task_dir": str(task_dir.resolve()),
+                "log_file": str(log_path.resolve()),
+                "video_files": [],
+                "error": error,
+            },
+        )
+        raise SkillError(error) from exc
+    if result.returncode != 0:
+        tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+        if tail:
+            print("\n".join(tail), file=sys.stderr)
+        error = (
+            f"video generation failed with exit code {result.returncode}; "
+            f"log: {log_path}"
+        )
+        write_result_manifest(
+            root,
+            {
+                "status": "failed",
+                "subject": subject,
+                "task_id": task_id,
+                "task_dir": str(task_dir.resolve()),
+                "log_file": str(log_path.resolve()),
+                "video_files": [],
+                "error": error,
+            },
+        )
+        raise SkillError(error)
+
+    videos = sorted(
+        path.resolve()
+        for path in task_dir.glob("final-*.mp4")
+        if path.is_file() and path.stat().st_size > 0
+    )
+    if not videos:
+        error = f"generation completed without a valid final MP4; log: {log_path}"
+        write_result_manifest(
+            root,
+            {
+                "status": "failed",
+                "subject": subject,
+                "task_id": task_id,
+                "task_dir": str(task_dir.resolve()),
+                "log_file": str(log_path.resolve()),
+                "video_files": [],
+                "error": error,
+            },
+        )
+        raise SkillError(error)
+    result_path = write_result_manifest(
+        root,
+        {
+            "status": "completed",
+            "subject": subject,
+            "task_id": task_id,
+            "task_dir": str(task_dir.resolve()),
+            "log_file": str(log_path.resolve()),
+            "video_files": [str(video) for video in videos],
+        },
+    )
+    return videos, task_dir.resolve(), log_path.resolve(), result_path
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    root = args.root.expanduser().resolve()
+    try:
+        ensure_project(root)
+        config_path = ensure_config(root)
+        apply_environment_config(config_path)
+        reuse_existing_llm_provider(config_path)
+        provider, missing = missing_config(config_path, args.cli_args)
+        if missing:
+            write_result_manifest(
+                root,
+                {
+                    "status": "needs_input",
+                    "subject": args.subject,
+                    "missing": missing,
+                },
+            )
+            return report_missing_config(provider, missing)
+        if not validate_pexels_config(config_path, args.cli_args):
+            write_result_manifest(
+                root,
+                {
+                    "status": "needs_input",
+                    "subject": args.subject,
+                    "invalid": ["pexels_api_keys"],
+                },
+            )
+            return report_invalid_pexels_config()
+        videos, task_dir, log_path, result_path = generate_video(
+            root, args.subject, args.cli_args
+        )
+    except (OSError, SkillError, urllib.error.URLError, zipfile.BadZipFile) as exc:
+        print(f"REELFORGE_ERROR={exc}", file=sys.stderr)
+        return 1
+
+    print("REELFORGE_RESULT")
+    for video in videos:
+        print(f"VIDEO_FILE={video}")
+    print(f"TASK_DIR={task_dir}")
+    print(f"LOG_FILE={log_path}")
+    print(f"RESULT_FILE={result_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

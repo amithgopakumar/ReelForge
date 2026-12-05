@@ -1,0 +1,985 @@
+/* ReelForge dark theme.
+
+   Palette, spacing and look follow the BootstrapDash "Corona" admin template (MIT):
+   a black page, #191c24 cards and sidebar, #2c2e33 borders, a blue primary accent,
+   green main actions and a pink-to-violet highlight banner. webui/.streamlit/
+   config.toml sets the Streamlit theme; this file styles what theme options can't. */
+:root {
+    --rf-bg: #000000;
+    --rf-surface: #191c24;
+    /* Corona darkens the sidebar by 5% for hovered and active menu items. */
+    --rf-surface-sunken: #0f1116;
+    --rf-input: #2a3038;
+    --rf-border: #2c2e33;
+    --rf-text: #ffffff;
+    --rf-muted: #6c7293;
+    /* Corona's muted grey is too dark for small text on the cards (3.6:1); this tint
+       keeps the same hue at 6.6:1. */
+    --rf-muted-readable: #9aa0bd;
+    --rf-primary: #0090e7;
+    --rf-link: #33a6ec;
+    --rf-success: #00d25b;
+    --rf-success-hover: #00b84f;
+    --rf-info: #8f5fe8;
+    --rf-warning: #ffab00;
+    --rf-danger: #fc424a;
+    --rf-radius-card: 8px;
+    --rf-radius-control: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+   Streamlit chrome
+   --------------------------------------------------------------------------- */
+
+/* Streamlit shows platform entry points such as Deploy and the skills nudge in the
+   top-right corner by default. ReelForge is a local tool for end users, so these are
+   hidden. The header itself stays: when the sidebar is collapsed, its expand button
+   lives there. */
+div[data-testid="stToolbarActions"],
+span[data-testid="stMainMenu"],
+div[data-testid="stDecoration"],
+div[data-testid="stStatusWidget"],
+div[data-testid="stSkillsNudgeAnchor"],
+div[data-testid="stSkillsNudge"] {
+    display: none !important;
+}
+
+header[data-testid="stHeader"] {
+    background: transparent !important;
+    pointer-events: none;
+}
+
+header[data-testid="stHeader"] button {
+    pointer-events: auto;
+}
+
+button[data-testid="stExpandSidebarButton"] {
+    background: var(--rf-surface) !important;
+    border: 1px solid var(--rf-border) !important;
+    border-radius: var(--rf-radius-control) !important;
+}
+
+div[data-testid="stMainBlockContainer"] {
+    padding: 1.25rem 1.75rem 3rem !important;
+}
+
+/* With the sidebar collapsed, leave room for its expand button above the banner. */
+.stApp:has(section[data-testid="stSidebar"][data-collapsed="true"])
+    div[data-testid="stMainBlockContainer"] {
+    padding-top: 3.5rem !important;
+}
+
+h1 {
+    padding-top: 0 !important;
+    margin-top: 0 !important;
+}
+
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+[role="tab"]:focus-visible {
+    outline: 2px solid var(--rf-primary) !important;
+    outline-offset: 2px !important;
+}
+
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] p {
+    color: var(--rf-muted-readable) !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Sidebar: brand and navigation
+   --------------------------------------------------------------------------- */
+
+section[data-testid="stSidebar"] {
+    background: var(--rf-surface) !important;
+    border-right: 1px solid var(--rf-border) !important;
+}
+
+/* Corona's menu items run to the left edge and end in a rounded right side, with a
+   gap before the sidebar's right border. */
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+    padding: 0 !important;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
+    padding: 0 1.25rem 2rem 0 !important;
+}
+
+div[data-testid="stSidebarHeader"] {
+    height: 2.75rem !important;
+    min-height: 2.75rem !important;
+    padding: 0 0.75rem 0 1.2rem !important;
+}
+
+/* The brand: letter-spaced uppercase like "CORONA". The heading text stays
+   "ReelForge" for screen readers; only CSS changes the case. */
+section[data-testid="stSidebar"] .reelforge-brand {
+    margin: 0 0 0.15rem !important;
+    padding: 0 0 0 1.2rem !important;
+    line-height: 1.2;
+}
+
+.reelforge-brand__name {
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+/* Streamlit adds a heading anchor to h1. The version link already points to the
+   project, so the extra anchor adds nothing. */
+.reelforge-brand [data-testid="stHeaderActionElements"] {
+    display: none !important;
+}
+
+.reelforge-brand__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.65rem;
+    margin: 0 0 1.25rem !important;
+    padding-left: 1.2rem;
+    font-size: 0.8125rem;
+}
+
+.reelforge-brand__version {
+    color: var(--rf-muted-readable) !important;
+    font-weight: 600;
+    text-decoration: none !important;
+}
+
+.reelforge-brand__version:hover {
+    color: var(--rf-text) !important;
+    text-decoration: underline !important;
+    text-underline-offset: 0.18em;
+}
+
+/* The new-version notice only appears when an official release update exists. It
+   is a text link rather than a banner, so it stays discoverable without competing
+   with the primary actions. */
+.reelforge-brand__update {
+    color: var(--rf-warning) !important;
+    font-weight: 600;
+    text-decoration: none !important;
+}
+
+.reelforge-brand__update:hover {
+    text-decoration: underline !important;
+    text-underline-offset: 0.18em;
+}
+
+.reelforge-nav-heading {
+    margin: 0.5rem 0 0.25rem !important;
+    padding-left: 1.2rem;
+    color: var(--rf-muted-readable);
+    font-size: 0.8125rem;
+    font-weight: 500;
+}
+
+.st-key-sidebar_nav,
+.st-key-sidebar_more {
+    gap: 0.15rem !important;
+}
+
+/* The task entry is refreshed by st.fragment, and Streamlit wraps the fragment in a
+   LayoutWrapper; let it fill the navigation width like the other items. */
+.st-key-sidebar_nav > div[data-testid="stLayoutWrapper"] {
+    width: 100% !important;
+}
+
+/* Navigation items: the "Create Video" link, the task manager popover, the settings
+   button and the help link share Corona's menu item look. The sidebar prefix keeps
+   these rules ahead of the general button styles below. */
+section[data-testid="stSidebar"] .reelforge-nav-link,
+section[data-testid="stSidebar"] .st-key-sidebar_nav button,
+section[data-testid="stSidebar"] .st-key-sidebar_more a {
+    position: relative;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 0.85rem;
+    box-sizing: border-box;
+    width: 100% !important;
+    min-height: 2.875rem !important;
+    padding: 0.4rem 0.75rem 0.4rem 1.2rem !important;
+    color: var(--rf-muted-readable) !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 100px 100px 0 !important;
+    box-shadow: none !important;
+    font-size: 0.9375rem !important;
+    text-decoration: none !important;
+    transition: background 0.25s ease, color 0.25s ease;
+}
+
+/* Streamlit centres button content; menu items are left-aligned. */
+section[data-testid="stSidebar"] .st-key-sidebar_nav button div,
+section[data-testid="stSidebar"] .st-key-sidebar_nav button span[data-has-shortcut],
+section[data-testid="stSidebar"] .st-key-sidebar_more a div,
+section[data-testid="stSidebar"] .st-key-sidebar_more a span[data-has-shortcut] {
+    justify-content: flex-start !important;
+}
+
+section[data-testid="stSidebar"] .st-key-sidebar_nav button > div,
+section[data-testid="stSidebar"] .st-key-sidebar_nav button > div > div:first-child,
+section[data-testid="stSidebar"] .st-key-sidebar_more a > div {
+    flex: 1 1 auto !important;
+    min-width: 0;
+}
+
+section[data-testid="stSidebar"] .st-key-sidebar_nav span[data-has-shortcut],
+section[data-testid="stSidebar"] .st-key-sidebar_more span[data-has-shortcut] {
+    gap: 0.85rem !important;
+}
+
+section[data-testid="stSidebar"] .st-key-sidebar_nav button p,
+section[data-testid="stSidebar"] .st-key-sidebar_more a p {
+    color: inherit !important;
+    font-size: 0.9375rem !important;
+}
+
+section[data-testid="stSidebar"] .reelforge-nav-link:hover,
+section[data-testid="stSidebar"] .st-key-sidebar_nav button:hover,
+section[data-testid="stSidebar"] .st-key-sidebar_more a:hover {
+    color: var(--rf-text) !important;
+    background: var(--rf-surface-sunken) !important;
+}
+
+/* The current page: darker background, white text and a 3px primary bar. */
+section[data-testid="stSidebar"] .reelforge-nav-link--active {
+    color: var(--rf-text) !important;
+    background: var(--rf-surface-sunken) !important;
+}
+
+.reelforge-nav-link--active::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--rf-primary);
+}
+
+.reelforge-nav-link__label {
+    line-height: 1.2;
+}
+
+/* Menu icons sit in small dark circles, each in its own accent colour. The "Create
+   Video" icon uses Streamlit's bundled Material Symbols font. For the Streamlit
+   widgets the circle is the icon's wrapper, the first child of the content span;
+   the popover's chevron is not part of it. */
+.reelforge-nav-link__icon,
+.st-key-sidebar_nav span[data-has-shortcut] > span:first-child,
+.st-key-sidebar_more span[data-has-shortcut] > span:first-child {
+    display: inline-flex !important;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1.95rem !important;
+    height: 1.95rem !important;
+    border-radius: 50%;
+    background: #0d0d0d;
+    font-size: 1rem !important;
+    line-height: 1 !important;
+}
+
+.reelforge-nav-link__icon {
+    font-family: "Material Symbols Rounded";
+    font-weight: normal;
+    font-style: normal;
+    font-feature-settings: "liga";
+    -webkit-font-smoothing: antialiased;
+    color: var(--rf-info);
+}
+
+.st-key-task_manager_entry span[data-has-shortcut] [data-testid="stIconMaterial"] {
+    color: var(--rf-warning) !important;
+}
+
+.st-key-open_settings_dialog_button [data-testid="stIconMaterial"] {
+    color: var(--rf-primary) !important;
+}
+
+.st-key-sidebar_help_link [data-testid="stIconMaterial"] {
+    color: var(--rf-success) !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Page banner
+   --------------------------------------------------------------------------- */
+
+.reelforge-banner {
+    margin: 0 0 0.25rem;
+    padding: 1rem 1.5rem;
+    border-radius: 6px;
+    /* A light dark overlay keeps white text at WCAG AA contrast on the gradient. */
+    background:
+        linear-gradient(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.16)),
+        linear-gradient(90deg, #e91e63, #8f5fe8);
+    scroll-margin-top: 1rem;
+}
+
+.reelforge-banner p {
+    margin: 0 !important;
+    color: #ffffff !important;
+}
+
+.reelforge-banner__title {
+    font-size: 1.125rem !important;
+    font-weight: 600 !important;
+    line-height: 1.35 !important;
+}
+
+.reelforge-banner__text {
+    margin-top: 0.2rem !important;
+    font-size: 0.875rem !important;
+    line-height: 1.45 !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Cards: the four settings panels
+   --------------------------------------------------------------------------- */
+
+.st-key-script_panel,
+.st-key-video_panel,
+.st-key-audio_panel,
+.st-key-subtitle_panel {
+    padding: 1.5rem 1.4rem !important;
+    background: var(--rf-surface) !important;
+    border: 1px solid var(--rf-border) !important;
+    border-radius: var(--rf-radius-card) !important;
+}
+
+/* The first line of each panel is its title. */
+.st-key-script_panel > [data-testid="stElementContainer"]:first-child p,
+.st-key-video_panel > [data-testid="stElementContainer"]:first-child p,
+.st-key-audio_panel > [data-testid="stElementContainer"]:first-child p,
+.st-key-subtitle_panel > [data-testid="stElementContainer"]:first-child p {
+    margin-bottom: 0.25rem !important;
+    color: var(--rf-text) !important;
+    font-size: 1.0625rem !important;
+    font-weight: 600 !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Buttons
+   --------------------------------------------------------------------------- */
+
+/* Main actions are green like Corona's "Create New Project" button. Dark text keeps
+   10:1 contrast; white text on this green would only reach 2:1. */
+button[data-testid="stBaseButton-primary"] {
+    color: #000000 !important;
+    background: var(--rf-success) !important;
+    border: 1px solid var(--rf-success) !important;
+    font-weight: 600 !important;
+}
+
+button[data-testid="stBaseButton-primary"] p {
+    color: inherit !important;
+    font-weight: 600 !important;
+}
+
+button[data-testid="stBaseButton-primary"]:hover {
+    background: var(--rf-success-hover) !important;
+    border-color: var(--rf-success-hover) !important;
+}
+
+button[data-testid="stBaseButton-primary"]:disabled {
+    color: var(--rf-muted-readable) !important;
+    background: var(--rf-input) !important;
+    border-color: var(--rf-border) !important;
+}
+
+/* Secondary buttons are outlined; the border turns primary on hover. */
+button[data-testid="stBaseButton-secondary"],
+button[data-testid="stPopoverButton"],
+a[data-testid="stBaseLinkButton-secondary"],
+[data-testid="stDownloadButton"] button {
+    color: var(--rf-text) !important;
+    background: transparent !important;
+    border: 1px solid var(--rf-border) !important;
+}
+
+button[data-testid="stBaseButton-secondary"]:hover:not(:disabled),
+button[data-testid="stPopoverButton"]:hover:not(:disabled),
+a[data-testid="stBaseLinkButton-secondary"]:hover,
+[data-testid="stDownloadButton"] button:hover:not(:disabled) {
+    color: var(--rf-text) !important;
+    border-color: var(--rf-primary) !important;
+    background: rgba(0, 144, 231, 0.08) !important;
+}
+
+button[data-testid="stBaseButton-tertiary"] {
+    color: var(--rf-link) !important;
+}
+
+/* Segmented switches (such as Reel / Short | YouTube Video): unselected options sit
+   on the input colour instead of the page black, so they read as part of the card. */
+div[data-testid="stButtonGroup"] button[role="radio"][aria-checked="false"] {
+    color: var(--rf-muted-readable) !important;
+    background: var(--rf-input) !important;
+}
+
+div[data-testid="stButtonGroup"] button[role="radio"][aria-checked="false"] p {
+    color: inherit !important;
+}
+
+div[data-testid="stButtonGroup"] button[role="radio"][aria-checked="false"]:hover:not(:disabled) {
+    color: var(--rf-text) !important;
+}
+
+/* The generate button closes the form, so it gets more weight than the others. */
+.st-key-generate_video_button button {
+    min-height: 3rem !important;
+    font-size: 1rem !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Form controls, tabs, expanders, dialogs and tables
+   --------------------------------------------------------------------------- */
+
+label[data-testid="stWidgetLabel"] p {
+    color: #e4e6ef;
+}
+
+/* By default Streamlit lets the help area in a label take the remaining width, which
+   pushes the question-mark button to the far right of the control. The help tooltip
+   semantically belongs to the label text, so stop that area from stretching and use a
+   small fixed gap so the question mark follows the label directly. Labels without a
+   help parameter have no such div and are not affected. */
+label[data-testid="stWidgetLabel"] > div {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    margin-left: 0.35rem !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: #959cba !important;
+    opacity: 1 !important;
+}
+
+[data-testid="stFileUploaderDropzone"] {
+    background: var(--rf-surface-sunken) !important;
+    border: 1px dashed var(--rf-border) !important;
+}
+
+[data-baseweb="tab-list"] {
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--rf-border);
+}
+
+button[role="tab"] p {
+    color: var(--rf-muted-readable);
+}
+
+button[role="tab"][aria-selected="true"] p,
+button[role="tab"]:hover p {
+    color: var(--rf-text);
+}
+
+[data-baseweb="tab-highlight"] {
+    background-color: var(--rf-primary) !important;
+}
+
+[data-testid="stExpander"] details {
+    background: var(--rf-surface);
+    border-color: var(--rf-border) !important;
+    border-radius: var(--rf-radius-card) !important;
+}
+
+[data-testid="stExpander"] details > summary:hover {
+    color: var(--rf-text) !important;
+}
+
+/* Dialogs: a dark backdrop and a card-coloured panel. */
+div[data-testid="stDialog"] {
+    background: rgba(0, 0, 0, 0.65) !important;
+}
+
+div[data-testid="stDialog"] > div {
+    background: var(--rf-surface) !important;
+    border: 1px solid var(--rf-border) !important;
+    border-radius: var(--rf-radius-card) !important;
+}
+
+/* Streamlit fades the tab scroll buttons into the page background; inside dialogs
+   the panel colour has to be used instead. */
+div[data-testid="stDialog"] [data-testid="stTabsScrollRight"] {
+    background-image: linear-gradient(to right, rgba(25, 28, 36, 0), var(--rf-surface) 40%) !important;
+}
+
+div[data-testid="stDialog"] [data-testid="stTabsScrollLeft"] {
+    background-image: linear-gradient(to left, rgba(25, 28, 36, 0), var(--rf-surface) 40%) !important;
+}
+
+[data-testid="stTable"] table,
+[data-testid="stTable"] th,
+[data-testid="stTable"] td {
+    border-color: var(--rf-border) !important;
+}
+
+[data-testid="stTable"] th {
+    background: var(--rf-surface-sunken) !important;
+}
+
+/* The onboarding tour (driver.js) popover in the dark palette. */
+.driver-popover {
+    color: var(--rf-text) !important;
+    background: var(--rf-surface) !important;
+    border: 1px solid var(--rf-border) !important;
+    border-radius: var(--rf-radius-card) !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6) !important;
+}
+
+.driver-popover-title {
+    color: var(--rf-text) !important;
+}
+
+.driver-popover-description,
+.driver-popover-progress-text,
+.driver-popover-close-btn {
+    color: var(--rf-muted-readable) !important;
+}
+
+.driver-popover-close-btn:hover {
+    color: var(--rf-text) !important;
+}
+
+.driver-popover-footer button {
+    color: var(--rf-text) !important;
+    background: transparent !important;
+    border: 1px solid var(--rf-border) !important;
+    border-radius: var(--rf-radius-control) !important;
+    text-shadow: none !important;
+}
+
+.driver-popover-footer button:hover:not(:disabled) {
+    border-color: var(--rf-primary) !important;
+}
+
+.driver-popover-footer .driver-popover-next-btn {
+    color: #000000 !important;
+    background: var(--rf-success) !important;
+    border-color: var(--rf-success) !important;
+    font-weight: 600;
+}
+
+/* driver.js draws the arrow with one visible border in the popover colour. */
+.driver-popover-arrow-side-left {
+    border-left-color: var(--rf-surface) !important;
+}
+
+.driver-popover-arrow-side-right {
+    border-right-color: var(--rf-surface) !important;
+}
+
+.driver-popover-arrow-side-top {
+    border-top-color: var(--rf-surface) !important;
+}
+
+.driver-popover-arrow-side-bottom {
+    border-bottom-color: var(--rf-surface) !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Feature-specific layout
+   --------------------------------------------------------------------------- */
+
+/* The video subject depends directly on the LLM, so the configuration entry sits next
+   to the field label. Reduce the tertiary button to a plain text link so it does not
+   compete visually with the "Generate script" primary action below; the text_area
+   keeps its collapsed label, so screen readers can still read the field name. */
+div[class*="st-key-video_subject_label_row"] {
+    align-items: baseline !important;
+    gap: 0.45rem !important;
+}
+
+/* The custom label row and the text_area are two children of the same field. Override
+   the large default vertical gap of the Streamlit container so it keeps the same
+   visual rhythm as a native "label + input" control. */
+div[class*="st-key-video_subject_field"] {
+    gap: 0.35rem !important;
+}
+
+div[class*="st-key-video_subject_label_row"]
+    [data-testid="stMarkdownContainer"] p {
+    margin: 0 !important;
+    color: #e4e6ef !important;
+    font-size: 0.875rem !important;
+    line-height: 1.25rem !important;
+}
+
+div[class*="st-key-video_subject_label_row"] button {
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--rf-link) !important;
+    font-size: 0.8rem !important;
+    line-height: 1.25rem !important;
+}
+
+div[class*="st-key-video_subject_label_row"] button [data-testid="stMarkdownContainer"] p {
+    margin: 0 !important;
+    color: var(--rf-link) !important;
+    font-size: 0.8rem !important;
+    line-height: 1.25rem !important;
+}
+
+div[class*="st-key-video_subject_label_row"] button:hover {
+    background: transparent !important;
+    text-decoration: underline !important;
+    text-underline-offset: 0.15rem;
+}
+
+/* The voiceover mode sits in a narrow panel of the four-column layout. Streamlit's
+   stretch mode makes each segment button nearly half a row wide, so three options
+   wrap onto two lines. Split only this control into equal thirds and tighten the
+   horizontal padding, leaving other segmented controls at their native size. */
+div[class*="st-key-voice_mode_control"] [role="radiogroup"] {
+    flex-wrap: nowrap !important;
+}
+
+div[class*="st-key-voice_mode_control"] [role="radiogroup"] > button {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    padding: 0.25rem !important;
+}
+
+div[class*="st-key-voice_mode_control"] [role="radiogroup"] > button p {
+    overflow: hidden !important;
+    font-size: 0.8rem !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+}
+
+/* Advanced settings is an entry that expands content, not an action. Keep the
+   semantics and keyboard interaction of Streamlit's native expander and remove the
+   card border only inside containers with an advanced_settings_ key, so it does not
+   look like a second large button right next to the AI generate button. */
+div[class*="st-key-advanced_settings_"] details {
+    border: 0 !important;
+    border-radius: var(--rf-radius-control) !important;
+    background: transparent !important;
+}
+
+div[class*="st-key-advanced_settings_"] details > summary {
+    min-height: 2.25rem !important;
+    padding: 0.35rem 0.25rem !important;
+    color: var(--rf-muted-readable) !important;
+}
+
+div[class*="st-key-advanced_settings_"] details > summary:hover {
+    color: var(--rf-text) !important;
+    background: var(--rf-surface-sunken) !important;
+}
+
+/* When expanded, the header and content share one background to form a continuous
+   area; when collapsed, it stays a transparent, lightweight entry without adding
+   visual weight to the page. */
+div[class*="st-key-advanced_settings_"] details[open] > summary {
+    border-radius: var(--rf-radius-control) var(--rf-radius-control) 0 0 !important;
+    color: var(--rf-text) !important;
+    background: var(--rf-surface-sunken) !important;
+}
+
+div[class*="st-key-advanced_settings_"] details > summary:focus {
+    background: var(--rf-surface-sunken) !important;
+    box-shadow: none !important;
+}
+
+/* Keyboard focus also underlines the header text, so the borderless expander keeps a
+   second, non-colour cue. */
+div[class*="st-key-advanced_settings_"] details > summary:focus-visible p {
+    text-decoration: underline !important;
+    text-underline-offset: 0.18em;
+}
+
+div[class*="st-key-advanced_settings_"] details > summary p {
+    font-size: 0.9rem !important;
+    font-weight: 500 !important;
+}
+
+/* The content area joins the expander header seamlessly with no border; a shared
+   background and padding alone show that the controls belong to advanced settings,
+   avoiding nested cards or a split two-part look. */
+div[class*="st-key-advanced_settings_"] div[data-testid="stExpanderDetails"] {
+    margin-top: 0 !important;
+    padding: 0.75rem 0.75rem 0.85rem 1rem !important;
+    border: 0 !important;
+    border-radius: 0 0 var(--rf-radius-control) var(--rf-radius-control) !important;
+    background: var(--rf-surface-sunken) !important;
+}
+
+/* The task management popover needs a fixed width so it does not keep resizing, and
+   shake the page, when its content switches between the empty and list states. The
+   width is still constrained by the viewport for narrow screens. */
+div[data-testid="stPopoverBody"] {
+    width: min(860px, calc(100vw - 48px)) !important;
+    max-width: min(860px, calc(100vw - 48px)) !important;
+    background: var(--rf-surface) !important;
+    border: 1px solid var(--rf-border) !important;
+    border-radius: var(--rf-radius-card) !important;
+}
+
+div[data-testid="stPopoverBody"] div[data-testid="stVerticalBlock"] {
+    width: 100% !important;
+}
+
+/* The task management list keeps Streamlit's native layout with only light
+   compaction so rows are not too tall. The task_row_ key scopes these rules so they
+   do not affect containers in other settings panels. */
+div[class*="st-key-task_row_"] {
+    margin-bottom: 0.18rem !important;
+    background: var(--rf-surface-sunken) !important;
+}
+
+div[class*="st-key-task_row_"] div[data-testid="stVerticalBlockBorderWrapper"] {
+    padding: 0.18rem 0.6rem !important;
+}
+
+div[class*="st-key-task_row_"] div[data-testid="stElementContainer"],
+div[class*="st-key-task_row_"] div[data-testid="stMarkdown"] {
+    margin-bottom: 0 !important;
+}
+
+div[class*="st-key-task_row_"] div[data-testid="stMarkdown"] {
+    display: flex !important;
+    align-items: center !important;
+    min-height: 1.75rem !important;
+}
+
+div[class*="st-key-task_row_"] div[data-testid="stMarkdownContainer"] {
+    display: flex !important;
+    align-items: center !important;
+    margin-bottom: 0 !important;
+}
+
+div[class*="st-key-task_row_"] p {
+    margin-bottom: 0 !important;
+    line-height: 1.25 !important;
+}
+
+div[class*="st-key-task_row_"] button[kind="secondary"] {
+    position: relative !important;
+    min-height: 1.75rem !important;
+    height: 1.75rem !important;
+    padding: 0.1rem 0.3rem !important;
+}
+
+/* After the button text is visually hidden, Streamlit still keeps the default gap
+   between icon and text, which shifts the lone icon to the left. Remove that gap and
+   let the content layer fill the button so action icons are exactly centered. */
+div[class*="st-key-task_row_"]
+    button[kind="secondary"]
+    span[data-has-shortcut] {
+    width: 100% !important;
+    gap: 0 !important;
+    justify-content: center !important;
+}
+
+/* Inline actions keep an accessible button name but only show the icon visually. The
+   text is hidden in a way screen readers can still see, rather than display:none, so
+   every action is still announced correctly. */
+div[class*="st-key-task_row_"] button[kind="secondary"] p {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Responsive layout
+   --------------------------------------------------------------------------- */
+
+/* At medium widths, arrange the four settings panels as 2×2. Common 1200-1440px
+   viewports cannot reliably fit four columns of English labels; the breakpoint
+   extends to 1500px to keep dropdowns and headings from being clipped, and only truly
+   wide screens get four columns. An open sidebar takes about 280px more, so the
+   breakpoint moves up by that much while it is open. */
+@media (min-width: 701px) and (max-width: 1500px) {
+    div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+        gap: 1.5rem !important;
+    }
+
+    div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"] {
+        flex: 1 1 calc(50% - 0.75rem) !important;
+        width: calc(50% - 0.75rem) !important;
+        min-width: calc(50% - 0.75rem) !important;
+    }
+}
+
+/* Next to an open sidebar, a narrow window leaves too little room for two panels
+   side by side; stack them instead. */
+@media (min-width: 701px) and (max-width: 1060px) {
+    .stApp:has(section[data-testid="stSidebar"][data-collapsed="false"])
+        div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"] {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+        min-width: 100% !important;
+    }
+}
+
+@media (min-width: 1501px) and (max-width: 1780px) {
+    .stApp:has(section[data-testid="stSidebar"][data-collapsed="false"])
+        div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+        gap: 1.5rem !important;
+    }
+
+    .stApp:has(section[data-testid="stSidebar"][data-collapsed="false"])
+        div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"] {
+        flex: 1 1 calc(50% - 0.75rem) !important;
+        width: calc(50% - 0.75rem) !important;
+        min-width: calc(50% - 0.75rem) !important;
+    }
+}
+
+@media (max-width: 700px) {
+    div[data-testid="stMainBlockContainer"] {
+        padding: 1rem 1rem 2.5rem !important;
+    }
+
+    /* Use the available mobile viewport for Settings without changing other dialogs. */
+    [data-testid="stDialog"]:has(.stTabs[class*="st-key-settings_dialog_tabs_"]) {
+        padding: 0 !important;
+    }
+
+    [data-testid="stDialog"]:has(.stTabs[class*="st-key-settings_dialog_tabs_"]) > div {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        min-height: 100vh;
+        min-height: 100dvh;
+        margin: 0 !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .st-key-script_panel,
+    .st-key-video_panel,
+    .st-key-audio_panel,
+    .st-key-subtitle_panel {
+        padding: 1.1rem 1rem !important;
+    }
+
+    .reelforge-banner {
+        padding: 0.85rem 1rem;
+    }
+
+    /* On mobile, hide the desktop table header and rearrange task rows into a compact
+       "subject + metadata + actions" layout. */
+    div[class*="st-key-task_table_header_"] {
+        display: none !important;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] {
+        display: grid !important;
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
+        gap: 0.2rem 0.5rem !important;
+        align-items: center !important;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"] {
+        width: auto !important;
+        min-width: 0 !important;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"]:nth-child(1) {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"]:nth-child(2) {
+        grid-column: 2;
+        grid-row: 2;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"]:nth-child(3) {
+        grid-column: 1 / 4;
+        grid-row: 1;
+        font-weight: 600;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"]:nth-child(4) {
+        grid-column: 3;
+        grid-row: 2;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"]:nth-child(5) {
+        grid-column: 4;
+        grid-row: 1 / 3;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"]:nth-child(5)
+        div[data-testid="stHorizontalBlock"] {
+        display: flex !important;
+        flex-direction: row !important;
+        gap: 0.15rem !important;
+    }
+
+    div[class*="st-key-task_row_"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"]:nth-child(5)
+        div[data-testid="stColumn"] {
+        flex: 1 1 0 !important;
+        width: auto !important;
+        min-width: 1.75rem !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .reelforge-nav-link,
+    .st-key-sidebar_nav button,
+    .st-key-sidebar_more a {
+        transition: none;
+    }
+}

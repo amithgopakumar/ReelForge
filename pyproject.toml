@@ -1,0 +1,156 @@
+# Notes:
+# 1. pyproject.toml is the single source of truth for the main dependencies.
+# 2. The runtime environment is pinned by uv.lock so different machines do not
+#    resolve different version combinations.
+[build-system]
+requires = ["hatchling>=1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reelforge"
+version = "1.0.0"
+description = "ReelForge: AI short-video generator with WebUI and CLI for English and Indian languages."
+readme = "docs/pypi-description.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "moviepy==2.2.1",
+    "streamlit==1.66.1",
+    # Keep the media-response compatibility test passing with the patched stack.
+    "starlette==1.3.1",
+    "streamlit-tour==1.1.0",
+    "edge-tts==7.3.1",
+    "fastapi==0.136.3",
+    "uvicorn==0.32.1",
+    "openai==2.24.0",
+    "faster-whisper==1.1.0",
+    # Keep in sync with requirements.txt: PyAV 19 removed parameters Whisper uses.
+    "av<19",
+    "toml==0.10.2",
+    "imageio-ffmpeg==0.6.0",
+    "loguru==0.7.3",
+    "dashscope==1.20.14",
+    "azure-cognitiveservices-speech==1.41.1",
+    "redis==5.2.0",
+    "python-multipart==0.0.31",
+    "pyyaml==6.0.3",
+    "requests==2.33.1",
+    "packaging==24.2",
+    "socksio==1.0.0",
+    "pydub==0.25.1",
+    "audioop-lts==0.2.2; python_version >= '3.13'",
+    "litellm==1.103.1",
+    "google-genai==2.11.0",
+    "pyjwt[crypto]>=2.10.1,<3",
+    "filelock>=4.2.1,<5",
+    # Shaping and rendering for Arabic-script subtitles (HarfBuzz + FreeType are
+    # bundled in the wheel; no system libraries required).
+    "khatt[video]==0.4.0",
+]
+
+[project.scripts]
+reelforge = "app.launcher:main"
+
+[project.urls]
+Homepage = "https://github.com/amithgopakumar/ReelForge"
+Issues = "https://github.com/amithgopakumar/ReelForge/issues"
+
+[project.optional-dependencies]
+# Optional TwelveLabs (https://twelvelabs.io) video-understanding/embedding
+# integration. Only needed when `twelvelabs_api_keys` is configured; install
+# with `uv sync --extra twelvelabs`.
+twelvelabs = [
+    "twelvelabs>=1.2.8",
+]
+
+[dependency-groups]
+dev = [
+    "coverage==7.15.1",
+    "pytest==9.1.1",
+    "ruff==0.15.21",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The WebUI must add the project root to sys.path before it can import the app
+# package.
+"webui/Main.py" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+
+[tool.coverage.run]
+# Branch coverage catches cases where a line ran but the other branch of its
+# condition was never exercised, which makes it a better CI quality baseline than
+# line coverage alone. The CLI and WebUI are both production entry points, so they
+# are measured together with the app service layer, the service entry point and the
+# Skill scripts published for Agent users, so coverage does not reflect only a few
+# modules.
+branch = true
+source = ["app", "cli", "webui", "main", "docs/skill"]
+
+[tool.coverage.report]
+# Measured branch coverage of the full test suite exceeds 70.4% on both Python
+# 3.11 and 3.13. A 70% floor locks in the failure-state, async publish recovery
+# and Redis atomic update tests while leaving headroom for small branch
+# differences across Python versions and operating systems.
+fail_under = 70
+show_missing = true
+skip_covered = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["app", "webui"]
+
+# Ship the Noto Sans fonts (Latin plus the Indic scripts used for Hindi, Tamil,
+# Telugu, Kannada and Malayalam subtitles, with their OFL licence) and the
+# Vietnamese/decorative Latin fonts.
+[tool.hatch.build.targets.wheel.force-include]
+"cli.py" = "app/cli.py"
+"config.example.toml" = "app/_assets/config.example.toml"
+"resource/fonts/NotoSans-Bold.ttf" = "app/_assets/resource/fonts/NotoSans-Bold.ttf"
+"resource/fonts/NotoSans-Regular.ttf" = "app/_assets/resource/fonts/NotoSans-Regular.ttf"
+"resource/fonts/NotoSansDevanagari-Bold.ttf" = "app/_assets/resource/fonts/NotoSansDevanagari-Bold.ttf"
+"resource/fonts/NotoSansDevanagari-Regular.ttf" = "app/_assets/resource/fonts/NotoSansDevanagari-Regular.ttf"
+"resource/fonts/NotoSansTamil-Bold.ttf" = "app/_assets/resource/fonts/NotoSansTamil-Bold.ttf"
+"resource/fonts/NotoSansTamil-Regular.ttf" = "app/_assets/resource/fonts/NotoSansTamil-Regular.ttf"
+"resource/fonts/NotoSansTelugu-Bold.ttf" = "app/_assets/resource/fonts/NotoSansTelugu-Bold.ttf"
+"resource/fonts/NotoSansTelugu-Regular.ttf" = "app/_assets/resource/fonts/NotoSansTelugu-Regular.ttf"
+"resource/fonts/NotoSansKannada-Bold.ttf" = "app/_assets/resource/fonts/NotoSansKannada-Bold.ttf"
+"resource/fonts/NotoSansKannada-Regular.ttf" = "app/_assets/resource/fonts/NotoSansKannada-Regular.ttf"
+"resource/fonts/NotoSansMalayalam-Bold.ttf" = "app/_assets/resource/fonts/NotoSansMalayalam-Bold.ttf"
+"resource/fonts/NotoSansMalayalam-Regular.ttf" = "app/_assets/resource/fonts/NotoSansMalayalam-Regular.ttf"
+"resource/fonts/Noto-OFL.txt" = "app/_assets/resource/fonts/Noto-OFL.txt"
+"resource/fonts/BeVietnamPro-Bold.ttf" = "app/_assets/resource/fonts/BeVietnamPro-Bold.ttf"
+"resource/fonts/BeVietnamPro-Medium.ttf" = "app/_assets/resource/fonts/BeVietnamPro-Medium.ttf"
+"resource/fonts/Charm-Bold.ttf" = "app/_assets/resource/fonts/Charm-Bold.ttf"
+"resource/fonts/Charm-Regular.ttf" = "app/_assets/resource/fonts/Charm-Regular.ttf"
+"resource/fonts/UTM Kabel KT.ttf" = "app/_assets/resource/fonts/UTM Kabel KT.ttf"
+"resource/songs" = "app/_assets/resource/songs"
+"resource/public" = "app/_assets/resource/public"
+
+[tool.hatch.build]
+exclude = ["**/.DS_Store", "**/__pycache__", "**/*.pyc", "**/.streamlit"]
+
+[tool.hatch.build.targets.sdist]
+# Use an allowlist so local config, credentials, storage and similar
+# files never end up in the source distribution.
+include = [
+    "/app", "/cli.py", "/webui", "/config.example.toml", "/pyproject.toml",
+    "/uv.lock", "/LICENSE", "/docs/pypi-description.md", "/docs/packaging.md",
+    "/test/services/test_packaging.py", "/resource/songs", "/resource/public",
+    "/resource/fonts/NotoSans-Bold.ttf", "/resource/fonts/NotoSans-Regular.ttf",
+    "/resource/fonts/NotoSansDevanagari-Bold.ttf", "/resource/fonts/NotoSansDevanagari-Regular.ttf",
+    "/resource/fonts/NotoSansTamil-Bold.ttf", "/resource/fonts/NotoSansTamil-Regular.ttf",
+    "/resource/fonts/NotoSansTelugu-Bold.ttf", "/resource/fonts/NotoSansTelugu-Regular.ttf",
+    "/resource/fonts/NotoSansKannada-Bold.ttf", "/resource/fonts/NotoSansKannada-Regular.ttf",
+    "/resource/fonts/NotoSansMalayalam-Bold.ttf", "/resource/fonts/NotoSansMalayalam-Regular.ttf",
+    "/resource/fonts/Noto-OFL.txt",
+    "/resource/fonts/BeVietnamPro-Bold.ttf", "/resource/fonts/BeVietnamPro-Medium.ttf",
+    "/resource/fonts/Charm-Bold.ttf", "/resource/fonts/Charm-Regular.ttf",
+    "/resource/fonts/UTM Kabel KT.ttf",
+]
+
+[tool.uv]
+package = true
+# MoviePy 2.2.1 caps Pillow below 12; patched Pillow is required for image decoding.
+# Keep this in sync with requirements-security.txt for container/legacy installs.
+override-dependencies = ["pillow>=13.0.0,<14"]

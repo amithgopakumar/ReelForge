@@ -1,0 +1,44 @@
+.DS_Store
+/config.toml
+/config.toml.bak
+/storage/
+/.local/
+/.idea/
+/app/services/__pycache__
+/app/__pycache__/
+/app/config/__pycache__/
+/app/models/__pycache__/
+/app/utils/__pycache__/
+/*/__pycache__/*
+.vscode
+/**/.streamlit
+__pycache__
+logs/
+
+node_modules
+# VuePress default temporary files directory
+/sites/docs/.vuepress/.temp
+# VuePress default cache directory
+/sites/docs/.vuepress/.cache
+# VuePress default build output (static files) directory
+/sites/docs/.vuepress/dist
+# Models directory
+/models/
+./models/*
+
+venv/
+.venv
+
+# Debug and test files
+debug/
+debug_*.py
+test_*.py
+!test/services/test_*.py
+!test/test_*.py
+streamlit.log
+.coverage
+coverage.xml
+htmlcov/
+
+# Local environment variables and secrets; never commit
+.env

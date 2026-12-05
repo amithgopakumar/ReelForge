@@ -1,0 +1,46 @@
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[logger]
+hideWelcomeMessage = true
+
+# Dark theme with the palette of the BootstrapDash "Corona" admin template (MIT):
+# a black page, #191c24 cards and sidebar, #2c2e33 borders, a blue primary accent
+# and green main actions. webui/styles.css styles what the theme options can't.
+[theme]
+base = "dark"
+primaryColor = "#0090e7"
+backgroundColor = "#000000"
+# Streamlit uses this colour for inputs, select boxes and other widgets.
+secondaryBackgroundColor = "#2a3038"
+textColor = "#ffffff"
+linkColor = "#33a6ec"
+linkUnderline = false
+borderColor = "#2c2e33"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "8px"
+buttonRadius = "4px"
+baseFontSize = 15
+# No web fonts are downloaded: use the operating system's UI font.
+font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif"
+headingFont = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif"
+redColor = "#fc424a"
+orangeColor = "#ffab00"
+yellowColor = "#ffab00"
+blueColor = "#0090e7"
+greenColor = "#00d25b"
+violetColor = "#8f5fe8"
+grayColor = "#6c7293"
+codeBackgroundColor = "#12151e"
+dataframeBorderColor = "#2c2e33"
+dataframeHeaderBackgroundColor = "#12151e"
+
+[theme.sidebar]
+backgroundColor = "#191c24"
+secondaryBackgroundColor = "#2a3038"
+textColor = "#ffffff"
+borderColor = "#2c2e33"

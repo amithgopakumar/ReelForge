@@ -1,0 +1,86 @@
+{
+  "meta": {
+    "name": "ReelForge Batch Script Candidates",
+    "description": "Batch-generate scripts and footage search terms from a video subject, ready to use in ReelForge.",
+    "scenario": "short-video-script",
+    "inputSummary": "Video subject, generation requirements and candidate number",
+    "primaryOutputType": "text",
+    "tags": ["ReelForge", "short video", "batch scripts"]
+  },
+  "steps": [
+    {
+      "stepId": "stp_script01",
+      "displayName": "Generate short-video script and footage terms",
+      "executionUnit": "text-generate",
+      "instruction": "You are a short-video scriptwriter. Based on the input, write one complete voiceover script that fits the target duration, and provide 5 to 10 short English keywords for searching video footage. Different candidate numbers should take different angles. Output only a single valid JSON object, with no Markdown, code fences, explanations or any text outside the JSON. The JSON must strictly use this structure: {\"script\":\"full script\",\"videoTerms\":[\"keyword one\",\"keyword two\"]}. Neither script nor videoTerms may be empty.",
+      "defaultModelRef": {
+        "modelKey": "google/gemini-2.5-flash"
+      }
+    }
+  ],
+  "inputSchema": {
+    "instructions": [
+      "Each row generates one independent script candidate.",
+      "candidateIndex keeps multiple candidates for the same subject distinct."
+    ],
+    "fields": [
+      {
+        "key": "subject",
+        "label": "Video subject",
+        "description": "The topic or core message the video should cover",
+        "valueType": "string",
+        "required": true,
+        "order": 1,
+        "presentation": {
+          "widget": "textarea",
+          "placeholder": "For example: How ordinary people can use AI to work more efficiently"
+        }
+      },
+      {
+        "key": "requirements",
+        "label": "Generation requirements",
+        "description": "Output language, target duration, style and any other requirements",
+        "valueType": "string",
+        "required": true,
+        "order": 2,
+        "presentation": {
+          "widget": "textarea",
+          "placeholder": "Output language: en-US\nTarget duration (seconds): 60\nStyle or additional requirements: Open with a contrast"
+        }
+      },
+      {
+        "key": "candidateIndex",
+        "label": "Candidate number",
+        "description": "Candidate index within the batch, starting from 1",
+        "valueType": "string",
+        "required": true,
+        "order": 3
+      }
+    ],
+    "sampleRows": [
+      {
+        "values": {
+          "subject": "How ordinary people can use AI to work more efficiently",
+          "requirements": "Output language: en-US\nTarget duration (seconds): 60\nStyle or additional requirements: Open with a contrast and end with actionable advice",
+          "candidateIndex": "1"
+        }
+      }
+    ]
+  },
+  "paramBindings": [
+    {
+      "stepId": "stp_script01",
+      "paramKey": "prompt",
+      "bindMode": "shared",
+      "separator": "\n",
+      "sources": [
+        {"kind": "literal", "literal": "Video subject:"},
+        {"kind": "field_ref", "fieldKey": "subject"},
+        {"kind": "literal", "literal": "Generation requirements:"},
+        {"kind": "field_ref", "fieldKey": "requirements"},
+        {"kind": "literal", "literal": "Candidate number:"},
+        {"kind": "field_ref", "fieldKey": "candidateIndex"}
+      ]
+    }
+  ]
+}

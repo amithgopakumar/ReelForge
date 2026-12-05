@@ -1,0 +1,54 @@
+# Use NVIDIA CUDA runtime as parent image (includes CUDA 12.1 + cuDNN 8)
+FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
+
+# Avoid interactive timezone prompt
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Set the working directory in the container
+WORKDIR /ReelForge
+RUN chmod 777 /ReelForge
+
+ENV PYTHONPATH="/ReelForge"
+# Inside the container the API must listen on all interfaces for the published port to
+# work. docker compose publishes it on 127.0.0.1 of the host only.
+ENV REELFORGE_API_HOST="0.0.0.0"
+
+# A failure in any earlier step of the install chain must stop the build. Only
+# removing the system-provided blinker may be ignored, so the error tolerance is
+# limited to the parentheses around that subcommand; otherwise a trailing `|| true`
+# would turn apt, PPA, Python or pip install failures into success as well.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        software-properties-common \
+        git \
+        ffmpeg \
+        curl \
+        && add-apt-repository ppa:deadsnakes/ppa \
+        && apt-get update && apt-get install -y --no-install-recommends \
+        python3.11 \
+        python3.11-venv \
+        python3.11-dev \
+        python3-pip \
+        && ln -sf /usr/bin/python3.11 /usr/bin/python3 \
+        && ln -sf /usr/bin/python3.11 /usr/bin/python \
+        && python3.11 -m pip install --upgrade pip \
+        && (apt-get remove -y python3-blinker || \
+            echo "python3-blinker removal skipped; continuing") \
+        && rm -rf /var/lib/apt/lists/*
+
+# Copy only the requirements.txt first to leverage Docker cache
+COPY requirements.txt ./
+
+# Install Python dependencies from the official PyPI index
+RUN python3 -m pip install --no-cache-dir \
+    --retries 3 --timeout 60 -r requirements.txt
+
+# Now copy the rest of the codebase into the image
+COPY . .
+
+# Expose the port the app runs on
+EXPOSE 8501
+
+# Inside the container the server must listen on 0.0.0.0; the host still restricts
+# access to 127.0.0.1 through the Docker port mapping. browser.serverAddress only sets
+# the address shown to the browser and cannot replace server.address.
+CMD ["streamlit", "run", "./webui/Main.py", "--server.address=0.0.0.0", "--server.port=8501", "--browser.serverAddress=127.0.0.1", "--server.enableCORS=True", "--browser.gatherUsageStats=False", "--client.toolbarMode=minimal", "--logger.hideWelcomeMessage=True", "--server.showEmailPrompt=False"]

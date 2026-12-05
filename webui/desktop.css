@@ -1,0 +1,48 @@
+div[data-testid="stMainBlockContainer"] {
+    padding-inline: 1rem !important;
+}
+
+/* The desktop container has narrower margins, so at 1360px each column is already
+   close to the usable width of the web version's four-column layout. An open
+   sidebar takes about 280px, so four columns then start at 1640px. The sidebar
+   state selector also gives these rules the same weight as the 2×2 rules in
+   styles.css, which they follow and override. */
+@media (min-width: 1360px) {
+    .stApp:has(section[data-testid="stSidebar"][data-collapsed="true"])
+        div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.75rem !important;
+    }
+
+    .stApp:has(section[data-testid="stSidebar"][data-collapsed="true"])
+        div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"] {
+        width: auto !important;
+        min-width: 0 !important;
+    }
+}
+
+@media (min-width: 1640px) {
+    .stApp:has(section[data-testid="stSidebar"][data-collapsed])
+        div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.75rem !important;
+    }
+
+    .stApp:has(section[data-testid="stSidebar"][data-collapsed])
+        div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"] {
+        width: auto !important;
+        min-width: 0 !important;
+    }
+}
